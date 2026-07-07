@@ -1,12 +1,25 @@
-// RedirectGuard Popup Script
+/*
+ * Copyright 2026 umittadelen
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 
-let settings = { blockCount: 0, allowCount: 0, entries: [] };
-let searchQuery = '';
+let settings = { entries: [], blockCount: 0, allowCount: 0 };
 
 const msg = (type, payload) => new Promise(resolve => {
-  chrome.runtime.sendMessage({ type, payload }, response => {
+  chrome.runtime.sendMessage({ type, payload }, (response) => {
     if (chrome.runtime.lastError) {
-      console.warn("Communication error:", chrome.runtime.lastError.message);
+      console.warn("Comm error:", chrome.runtime.lastError.message);
       resolve(null);
     } else {
       resolve(response);
@@ -14,189 +27,98 @@ const msg = (type, payload) => new Promise(resolve => {
   });
 });
 
-// --- Init ---
 async function init() {
-  console.log("Popup initializing...");
+  const fetched = await msg('GET_SETTINGS');
+  if (fetched) settings = fetched;
 
-  const fetchedSettings = await msg('GET_SETTINGS');
-  if (fetchedSettings) settings = fetchedSettings;
+  const current = await msg('GET_CURRENT_TAB_DOMAIN');
+  
+  // Update Stats UI
+  updateStatsUI();
 
-  renderStats();
-  renderEntries();
-  await loadCurrentDomain();
-
-  // Settings button opens options page
-  const settingsBtn = document.getElementById('settingsBtn');
-  if (settingsBtn) {
-    settingsBtn.onclick = () => {
-      // Check if the API exists, otherwise fallback to manual URL opening
-      if (chrome.runtime.openOptionsPage) {
-        chrome.runtime.openOptionsPage();
-      } else {
-        window.open(chrome.runtime.getURL('src/options.html'));
-      }
-    };
-  }
-
-  // Quick block current site
-  document.getElementById('quickBlock').addEventListener('click', quickAdd);
-
-  // Search
-  document.getElementById('searchInput').addEventListener('input', e => {
-    searchQuery = e.target.value.toLowerCase();
-    renderEntries();
-  });
-
-  // Add entry
-  document.getElementById('addBtn').addEventListener('click', addEntry);
-  document.getElementById('addDomainInput').addEventListener('keydown', e => {
-    if (e.key === 'Enter') addEntry();
-  });
-
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.settings) {
-      settings = changes.settings.newValue;
-      renderStats(); // This will refresh the 0 0 to the new numbers
-      console.log("Stats refreshed from storage");
-    }
-  });
-}
-
-async function loadCurrentDomain() {
-  const result = await msg('GET_CURRENT_TAB_DOMAIN');
-  const domainEl = document.getElementById('currentDomainText');
-  if (result && result.domain) {
-    domainEl.textContent = result.domain;
-    domainEl.title = result.domain;
-    document.getElementById('addDomainInput').placeholder = result.domain;
-    document.getElementById('quickAddSection').dataset.domain = result.domain;
+  // Current Site Info
+  const siteLabel = document.getElementById('currentSiteLabel');
+  const inputField = document.getElementById('addDomainInput');
+  
+  if (current && current.domain) {
+    siteLabel.textContent = current.domain;
+    inputField.placeholder = current.domain;
   } else {
-    domainEl.textContent = 'no domain detected';
-    document.getElementById('quickAddSection').style.opacity = '0.5';
-    document.getElementById('quickBlock').disabled = true;
-  }
-}
-
-async function quickAdd() {
-  const domain = document.getElementById('quickAddSection').dataset.domain;
-  if (!domain) return;
-
-  const updatedSettings = await msg('ADD_ENTRY', { domain, mode: 'blocked', allowSelf: false });
-
-  if (updatedSettings) {
-    settings = updatedSettings;
-    renderStats();
-    renderEntries();
-    flashQuick();
-  }
-}
-
-function flashQuick() {
-  const btn = document.getElementById('quickBlock');
-  btn.style.filter = 'brightness(1.5)';
-  setTimeout(() => btn.style.filter = '', 400);
-}
-
-// --- Render stats ---
-function renderStats() {
-  const blockedEl = document.getElementById('statBlocked');
-  const allowedEl = document.getElementById('statAllowed');
-
-  if (blockedEl) blockedEl.textContent = settings.blockCount || 0;
-  if (allowedEl) allowedEl.textContent = settings.allowCount || 0;
-}
-
-// --- Render entry list ---
-function renderEntries() {
-  const list = document.getElementById('entryList');
-  const empty = document.getElementById('emptyState');
-
-  let entries = settings.entries || [];
-
-  // Filter by search
-  if (searchQuery) {
-    entries = entries.filter(e => e.domain.includes(searchQuery));
+    siteLabel.textContent = "System Page";
   }
 
-  if (entries.length === 0) {
-    empty.style.display = 'flex';
-    // Remove all entry items
-    list.querySelectorAll('.entry-item').forEach(el => el.remove());
+  // Attach Add Button Event
+  document.getElementById('addBtn').onclick = async () => {
+    const domainValue = inputField.value.trim() || inputField.placeholder;
+    if (!domainValue || domainValue === "Enter domain to block..." || domainValue === "System Page") return;
+
+    const normalizedDomain = domainValue.toLowerCase().replace(/^www\./, '');
+    const allowSelfChecked = document.getElementById('addAllowSelf').checked;
+
+    const updated = await msg('ADD_ENTRY', {
+      domain: normalizedDomain,
+      allowSelf: allowSelfChecked
+    });
+
+    if (updated) {
+      settings = updated;
+      inputField.value = '';
+      renderList();
+      updateStatsUI();
+    }
+  };
+
+  // Attach Settings Button
+  document.getElementById('settingsBtn').onclick = () => chrome.runtime.openOptionsPage();
+
+  renderList();
+}
+
+function updateStatsUI() {
+  document.getElementById('statBlocked').textContent = settings.blockCount || 0;
+  document.getElementById('statAllowed').textContent = settings.allowCount || 0;
+}
+
+function renderList() {
+  const container = document.getElementById('entryList');
+  const emptyState = document.getElementById('emptyState');
+  const items = container.querySelectorAll('.item');
+  items.forEach(el => el.remove());
+  if (!settings.entries || settings.entries.length === 0) {
+    emptyState.style.display = 'flex';
     return;
   }
+  emptyState.style.display = 'none';
+  settings.entries.forEach(entry => {
+    const div = document.createElement('div');
+    div.className = 'item';
+    
+    // FIXED: Safe rendering
+    const info = document.createElement('div');
+    info.className = 'item-info';
+    const domainSpan = document.createElement('span');
+    domainSpan.className = 'item-domain';
+    domainSpan.textContent = entry.domain;
+    info.appendChild(domainSpan);
+    if(entry.allowSelf) {
+        const badge = document.createElement('span');
+        badge.className = 'as-badge';
+        badge.textContent = 'AllowSelf';
+        info.appendChild(badge);
+    }
 
-  empty.style.display = 'none';
+    const delBtn = document.createElement('button');
+    delBtn.className = 'del-btn';
+    delBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 6h18m-2 0v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6m3 0V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
+    delBtn.onclick = async () => {
+      const updated = await msg('REMOVE_ENTRY', { domain: entry.domain });
+      if (updated) { settings = updated; renderList(); updateStatsUI(); }
+    };
 
-  // Build or update DOM
-  const existing = list.querySelectorAll('.entry-item');
-  existing.forEach(el => el.remove());
-
-  entries.forEach(entry => {
-    list.appendChild(buildEntryEl(entry));
+    div.appendChild(info);
+    div.appendChild(delBtn);
+    container.appendChild(div);
   });
 }
 
-function buildEntryEl(entry) {
-  const item = document.createElement('div');
-  item.className = 'entry-item';
-  item.dataset.domain = entry.domain;
-
-  const modeClass = 'blocked';
-
-  item.innerHTML = `
-    <div class="entry-badge ${modeClass}"></div>
-    <div class="entry-info">
-      <span class="entry-domain" title="${entry.domain}">${entry.domain}</span>
-      <div class="entry-tags">
-        <span class="tag blocked-tag">Block</span>
-        ${entry.allowSelf ? '<span class="tag self-tag">AllowSelf</span>' : ''}
-      </div>
-    </div>
-    <div class="entry-actions">
-      <button class="entry-action-btn toggle-self ${entry.allowSelf ? 'active' : ''}" title="${entry.allowSelf ? 'AllowSelf ON' : 'AllowSelf OFF'}">AS</button>
-      <button class="entry-action-btn del" title="Remove rule">
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
-    </div>
-  `;
-
-  // Toggle AllowSelf
-  item.querySelector('.toggle-self').addEventListener('click', async () => {
-    const newSelf = !entry.allowSelf;
-    await msg('UPDATE_ENTRY', { domain: entry.domain, allowSelf: newSelf });
-    settings = await msg('GET_SETTINGS');
-    renderEntries();
-  });
-
-  // Delete
-  item.querySelector('.del').addEventListener('click', async () => {
-    await msg('REMOVE_ENTRY', { domain: entry.domain });
-    settings = await msg('GET_SETTINGS');
-    renderEntries();
-    renderStats();
-  });
-
-  return item;
-}
-
-// --- Add entry ---
-async function addEntry() {
-  const input = document.getElementById('addDomainInput');
-  const allowSelf = document.getElementById('addAllowSelf').checked;
-
-  let domain = input.value.trim() || input.placeholder;
-  if (domain === 'domain.com' || !domain) return;
-
-  domain = domain.replace(/https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '').toLowerCase();
-
-  // Tell background to add and get updated settings back
-  const updatedSettings = await msg('ADD_ENTRY', { domain, mode: 'blocked', allowSelf });
-  if (updatedSettings) {
-    settings = updatedSettings;
-    input.value = '';
-    renderEntries();
-    renderStats();
-  }
-}
-
-init();
+document.addEventListener('DOMContentLoaded', init);

@@ -1,128 +1,126 @@
-// src/options.js
+/*
+ * Copyright 2026 umittadelen
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 
 async function init() {
-  const settings = await chrome.runtime.sendMessage({ type: 'GET_SETTINGS' });
-  updateUI(settings);
+	const settings = await chrome.runtime.sendMessage({ type: 'GET_SETTINGS' });
+	updateUI(settings);
 
-  const addBtn = document.getElementById('optAddBtn');
-  const addInput = document.getElementById('optDomain');
-  if (addBtn && addInput) {
-    addBtn.onclick = addRule;
-    addInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') addRule();
-    });
-  }
+	// Add Rule
+	document.getElementById('optAddBtn').onclick = addRule;
+	document.getElementById('optDomain').onkeydown = (e) => { if (e.key === 'Enter') addRule(); };
 
-  // --- NEW: Notification Toggle Logic ---
-  const notifToggle = document.getElementById('notifToggle');
-  if (notifToggle) {
-    // Set the initial state from saved settings
-    notifToggle.checked = settings.notifications !== false; // default to true
+	// Notifications Toggle
+	const notifToggle = document.getElementById('notifToggle');
+	if (notifToggle) {
+		// Set initial state
+		notifToggle.checked = settings.notifications !== false;
 
-    notifToggle.onchange = async () => {
-      const data = await chrome.storage.local.get(['settings']);
-      data.settings.notifications = notifToggle.checked;
-      await chrome.storage.local.set({ settings: data.settings });
-      
-      // Optional: Show a toast to confirm
-      showToast(notifToggle.checked ? "Notifications Enabled" : "Notifications Disabled");
-    };
-  }
+		notifToggle.onchange = async () => {
+			const updated = await chrome.runtime.sendMessage({
+				type: 'UPDATE_CONFIG',
+				payload: { notifications: notifToggle.checked }
+			});
 
-  // Listen for changes while the page is open
-  chrome.storage.onChanged.addListener((changes) => {
-    if (changes.settings) {
-      updateUI(changes.settings.newValue);
-    }
-  });
+			if (updated) {
+				showToast(notifToggle.checked ? "Notifications enabled" : "Notifications disabled");
+			}
+		};
+	}
 
-  // Reset Stats (Keep your existing logic)
-  document.getElementById('resetStats').onclick = async () => {
-    const data = await chrome.storage.local.get(['settings']);
-    data.settings.blockCount = 0;
-    data.settings.allowCount = 0;
-    await chrome.storage.local.set({ settings: data.settings });
-  };
-}
+	// Reset Stats
+	document.getElementById('resetStats').onclick = async () => {
+		if (confirm("Reset all blocked/allowed counters?")) {
+			const data = await chrome.storage.local.get(['settings']);
+			data.settings.blockCount = 0;
+			data.settings.allowCount = 0;
+			await chrome.storage.local.set({ settings: data.settings });
+			showToast("Stats reset");
+		}
+	};
 
-// Helper for Toast (since it's in your CSS/HTML)
-function showToast(text) {
-  const toast = document.getElementById('toast');
-  if (toast) {
-    toast.textContent = text;
-    toast.classList.add('show');
-    setTimeout(() => toast.classList.remove('show'), 2000);
-  }
+	// Sync UI on storage changes
+	chrome.storage.onChanged.addListener((changes) => {
+		if (changes.settings) updateUI(changes.settings.newValue);
+	});
 }
 
 function updateUI(settings) {
-  // Update the stats numbers in the boxes
-  const blockEl = document.getElementById('optBlockCount');
-  const allowEl = document.getElementById('optAllowCount');
-  
-  if (blockEl) blockEl.textContent = settings.blockCount || 0;
-  if (allowEl) allowEl.textContent = settings.allowCount || 0;
-
-  renderRules(settings.entries);
-}
-
-function normalizeDomain(value) {
-  return value
-    .trim()
-    .replace(/https?:\/\//i, '')
-    .replace(/\/.*$/, '')
-    .replace(/^www\./i, '')
-    .toLowerCase();
-}
-
-async function addRule() {
-  const domainInput = document.getElementById('optDomain');
-  const allowSelfInput = document.getElementById('optAllowSelf');
-  if (!domainInput || !allowSelfInput) return;
-
-  const domain = normalizeDomain(domainInput.value);
-  if (!domain) {
-    showToast('Enter a valid domain');
-    return;
-  }
-
-  const updated = await chrome.runtime.sendMessage({
-    type: 'ADD_ENTRY',
-    payload: { domain, mode: 'blocked', allowSelf: allowSelfInput.checked }
-  });
-
-  if (updated) {
-    domainInput.value = '';
-    allowSelfInput.checked = false;
-    showToast('Rule added');
-    updateUI(updated);
-  }
+	document.getElementById('optBlockCount').textContent = settings.blockCount || 0;
+	document.getElementById('optAllowCount').textContent = settings.allowCount || 0;
+	renderRules(settings.entries || []);
 }
 
 function renderRules(entries) {
-  const tbody = document.getElementById('rulesBody');
-  const empty = document.getElementById('tableEmpty');
-  
-  if (entries.length > 0) {
-    empty.style.display = 'none';
-    tbody.innerHTML = '';
-    entries.forEach(entry => {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td class="domain-cell">${entry.domain}</td>
-        <td><span class="badge blocked">BLOCKED</span></td>
-        <td><span class="self-badge ${entry.allowSelf ? '' : 'off'}">${entry.allowSelf ? 'ON' : 'OFF'}</span></td>
-        <td class="table-actions"><button class="tbl-btn del">Delete</button></td>
-      `;
-      tr.querySelector('.del').onclick = async () => {
-        await chrome.runtime.sendMessage({ type: 'REMOVE_ENTRY', payload: { domain: entry.domain } });
-      };
-      tbody.appendChild(tr);
-    });
-  } else {
-    tbody.innerHTML = '';
-    empty.style.display = 'block';
-  }
+	const list = document.getElementById('rulesList');
+	const empty = document.getElementById('tableEmpty');
+	list.innerHTML = '';
+	if (entries.length === 0) {
+		empty.style.display = 'block';
+		return;
+	}
+	empty.style.display = 'none';
+	entries.forEach(entry => {
+		const item = document.createElement('div');
+		item.className = 'rule-item';
+
+		const info = document.createElement('div');
+		const domainSpan = document.createElement('span');
+		domainSpan.className = 'rule-domain';
+		domainSpan.textContent = entry.domain;
+		const modeDiv = document.createElement('div');
+		modeDiv.style.fontSize = '11px';
+		modeDiv.style.color = 'var(--text-muted)';
+		modeDiv.textContent = entry.allowSelf ? 'AllowSelf Enabled' : 'Strict Block';
+		info.appendChild(domainSpan);
+		info.appendChild(modeDiv);
+
+		const delBtn = document.createElement('button');
+		delBtn.className = 'btn-text danger del-btn';
+		delBtn.textContent = 'Remove';
+		delBtn.onclick = () => chrome.runtime.sendMessage({ type: 'REMOVE_ENTRY', payload: { domain: entry.domain } });
+
+		item.appendChild(info);
+		item.appendChild(delBtn);
+		list.appendChild(item);
+	});
+}
+
+async function addRule() {
+	const input = document.getElementById('optDomain');
+	const allowSelf = document.getElementById('optAllowSelf').checked;
+	const domain = input.value.trim().replace(/https?:\/\//i, '').replace(/\/.*$/, '').replace(/^www\./i, '').toLowerCase();
+
+	if (!domain) return;
+
+	const updated = await chrome.runtime.sendMessage({
+		type: 'ADD_ENTRY',
+		payload: { domain, mode: 'blocked', allowSelf }
+	});
+
+	if (updated) {
+		input.value = '';
+		showToast("Rule added");
+	}
+}
+
+function showToast(text) {
+	const toast = document.getElementById('toast');
+	toast.textContent = text;
+	toast.classList.add('show');
+	setTimeout(() => toast.classList.remove('show'), 2500);
 }
 
 document.addEventListener('DOMContentLoaded', init);
