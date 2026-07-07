@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="header">
+    <div class="header-left">
+      <div class="shield" id="shieldIcon">🛡️</div>
+      <span class="app-name">RedirectGuard</span>
+    </div>
+    <button class="icon-btn" id="settingsBtn">⚙️</button>
+  </div>
+
+  <div class="stats-bar">
+    <div class="stat">
+      <span class="stat-val blocked" id="statBlocked">0</span>
+      <span class="stat-label">Blocked</span>
+    </div>
+    <div class="stat-divider"></div>
+    <div class="stat">
+      <span class="stat-val allowed" id="statAllowed">0</span>
+      <span class="stat-label">Allowed</span>
+    </div>
+  </div>
+
+  <div class="quick-add" id="quickAddSection">
+    <div class="current-domain">
+      <span id="currentDomainText">Detecting...</span>
+    </div>
+    <div class="quick-actions">
+      <button class="btn-quick block" id="quickBlock">Block</button>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <div class="search-wrap">
+      <input type="text" id="searchInput" class="search-input" placeholder="Search rules...">
+    </div>
+  </div>
+
+  <div class="entry-list" id="entryList">
+    <div class="empty-state" id="emptyState">No rules found.</div>
+  </div>
+
+  <div class="add-section">
+    <div class="add-row">
+      <input type="text" id="addDomainInput" class="add-input" placeholder="domain.com">
+      <button class="btn-add" id="addBtn">Add</button>
+    </div>
+    <div class="add-controls">
+      <label class="allow-self-row">
+        <input type="checkbox" id="addAllowSelf" class="toggle-cb">
+        <div class="toggle-track"><div class="toggle-thumb"></div></div>
+        <span class="allow-self-label">Allow<b>Self</b></span>
+      </label>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
